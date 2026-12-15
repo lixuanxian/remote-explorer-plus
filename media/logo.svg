@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="tab" x2="1" y2=".6">
+      <stop stop-color="#68e8ff"/>
+      <stop offset="1" stop-color="#3187fc"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".15" x2=".9" y2="1">
+      <stop stop-color="#176dce"/>
+      <stop offset=".45" stop-color="#154893"/>
+      <stop offset="1" stop-color="#101f54"/>
+    </linearGradient>
+    <linearGradient id="plus" x2=".3" y2="1">
+      <stop stop-color="#69ffde"/>
+      <stop offset="1" stop-color="#00c49e"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tab)" d="M6 28a12 12 0 0 1 12-12h24c5 0 7 1 10 4l10 10h40a12 12 0 0 1 12 12v20H6Z"/>
+  <path fill="#c4f5ff" d="M17 44a6 6 0 0 1 6-6h74a6 6 0 0 1 6 6v10H17Z"/>
+  <path fill="url(#face)" d="M6 56a12 12 0 0 1 12-12h84a12 12 0 0 1 12 12v13a9 9 0 0 0-8-4H97a9 9 0 0 0-9 9v8h-8a9 9 0 0 0-9 9v17H18A12 12 0 0 1 6 96Z"/>
+  <path stroke="#fff" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="m26 63 14 13-14 13m22-1h14"/>
+  <path fill="url(#plus)" d="M94 74a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v14h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-14v14a3 3 0 0 1-3 3h-8a3 3 0 0 1-3-3v-14H80a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3h14Z"/>
+</svg>

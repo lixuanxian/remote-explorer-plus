@@ -1,0 +1,115 @@
+name: Release VSIX
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Resolve release version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(node -p "require('./package.json').version")"
+          fi
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a release version such as v1.2.3"
+            exit 1
+          fi
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure local OpenSSH test tools are present
+        run: |
+          if [[ ! -x /usr/lib/openssh/sftp-server ]] || ! command -v sftp >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y openssh-client openssh-sftp-server
+          fi
+      - run: npm ci
+      - run: npm test
+      - run: xvfb-run -a npm run test:extension
+      - name: Package VSIX
+        id: package
+        run: |
+          npm run package -- "$VERSION" --no-update-package-json
+          asset=".local/artifacts/remote-explorer-plus-$VERSION.vsix"
+          echo "sha256=$(sha256sum "$asset" | cut -d " " -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          commit=$(git rev-parse HEAD)
+          if [[ "$GITHUB_REF_TYPE" == branch ]] && ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$commit" --silent
+          fi
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$tag" --jq .sha)
+          if [[ "$tag_commit" != "$commit" ]]; then
+            echo "::error::Tag $tag points to a different commit"
+            exit 1
+          fi
+          gh release create "$tag" ".local/artifacts/remote-explorer-plus-$VERSION.vsix" \
+            --verify-tag --title "$tag" --generate-notes
+
+  marketplace:
+    name: Publish to Marketplace
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+
+      - name: Download the VSIX from the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "remote-explorer-plus-$VERSION.vsix" --dir "$RUNNER_TEMP"
+
+      - name: Verify the release asset
+        run: echo "$SHA256  $RUNNER_TEMP/remote-explorer-plus-$VERSION.vsix" | sha256sum --check -
+
+      - name: Publish the VSIX
+        run: npx --no-install vsce publish --oidc --packagePath "$RUNNER_TEMP/remote-explorer-plus-$VERSION.vsix"

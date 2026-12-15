@@ -1,0 +1,9 @@
+/.local/
+/dist/
+/node_modules/
+*.vsix
+/.vscode-test/
+/.env
+/.env.*
+*.pem
+*.key

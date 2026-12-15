@@ -1,0 +1,357 @@
+{
+  "name": "remote-explorer-plus",
+  "displayName": "Remote Explorer Plus",
+  "description": "Adds native SSH and SFTP actions to Remote Explorer, with an on-demand file browser and no VS Code Server requirement for these actions.",
+  "version": "0.3.0",
+  "publisher": "kgraph-ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lixuanxian/remote-explorer-plus.git"
+  },
+  "homepage": "https://github.com/lixuanxian/remote-explorer-plus#readme",
+  "bugs": {
+    "url": "https://github.com/lixuanxian/remote-explorer-plus/issues"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "SSH",
+    "SFTP",
+    "OpenSSH",
+    "remote",
+    "explorer"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onFileSystem:rep-sftp",
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": true
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "test:extension": "npm run build && node test/run-extension.cjs",
+    "test:official": "npm run build && node test/run-extension.cjs --official",
+    "test:folders": "npm run build && node test/run-extension.cjs --folders",
+    "vscode:prepublish": "npm run build:icons && npm run build",
+    "package": "node -e \"require('node:fs').mkdirSync('.local/artifacts',{recursive:true})\" && vsce package --skip-license --no-dependencies --out .local/artifacts/",
+    "build:icons": "node scripts/build-icons.cjs"
+  },
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "remoteExplorerPlus.hosts",
+          "name": "SSH & SFTP",
+          "contextualTitle": "Remote Explorer Plus",
+          "when": "remoteExplorerPlus.showBrowser"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "remoteExplorerPlus.hosts",
+        "contents": "Use a host from your OpenSSH configuration or enter a destination directly.\n[Connect with Terminal](command:remoteExplorerPlus.terminal)\n[Connect with SFTP](command:remoteExplorerPlus.sftp)\n[Browse Files with SFTP](command:remoteExplorerPlus.browse)\n[Add SSH Host](command:remoteExplorerPlus.add)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "remoteExplorerPlus.terminal",
+        "title": "Connect with Terminal",
+        "category": "Remote Explorer Plus",
+        "icon": {
+          "light": "media/terminal-light.svg",
+          "dark": "media/terminal-dark.svg"
+        }
+      },
+      {
+        "command": "remoteExplorerPlus.sftp",
+        "title": "Connect with SFTP",
+        "category": "Remote Explorer Plus",
+        "icon": {
+          "light": "media/sftp-light.svg",
+          "dark": "media/sftp-dark.svg"
+        }
+      },
+      {
+        "command": "remoteExplorerPlus.browse",
+        "title": "Browse Files with SFTP",
+        "category": "Remote Explorer Plus",
+        "icon": {
+          "light": "media/browse-light.svg",
+          "dark": "media/browse-dark.svg"
+        }
+      },
+      {
+        "command": "remoteExplorerPlus.refresh",
+        "title": "Refresh",
+        "category": "Remote Explorer Plus",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "remoteExplorerPlus.config",
+        "title": "Open SSH Configuration",
+        "category": "Remote Explorer Plus",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "remoteExplorerPlus.add",
+        "title": "Add SSH Host",
+        "category": "Remote Explorer Plus",
+        "icon": "$(add)"
+      },
+      {
+        "command": "remoteExplorerPlus.disconnect",
+        "title": "Disconnect SFTP Browser",
+        "category": "Remote Explorer Plus",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "remoteExplorerPlus.upload",
+        "title": "Upload File…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "remoteExplorerPlus.download",
+        "title": "Download File…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "remoteExplorerPlus.goTo",
+        "title": "Go to Remote Directory…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "remoteExplorerPlus.copyPath",
+        "title": "Copy Remote Path",
+        "category": "Remote Explorer Plus",
+        "icon": "$(copy)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "remoteExplorerPlus.add",
+          "when": "view == remoteExplorerPlus.hosts",
+          "group": "navigation@0"
+        },
+        {
+          "command": "remoteExplorerPlus.config",
+          "when": "view == remoteExplorerPlus.hosts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "remoteExplorerPlus.refresh",
+          "when": "view == remoteExplorerPlus.hosts",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "remoteExplorerPlus.disconnect",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected)$/",
+          "group": "inline@4"
+        },
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "1_connect@0"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "1_connect@1"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(host|connected)$/",
+          "group": "1_connect@2"
+        },
+        {
+          "command": "remoteExplorerPlus.goTo",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected)$/",
+          "group": "2_files@0"
+        },
+        {
+          "command": "remoteExplorerPlus.upload",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected|directory)$/",
+          "group": "2_files@1"
+        },
+        {
+          "command": "remoteExplorerPlus.download",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "remoteExplorerPlus.download",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file)$/",
+          "group": "2_files@1"
+        },
+        {
+          "command": "remoteExplorerPlus.copyPath",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory|connected)$/",
+          "group": "2_files@2"
+        },
+        {
+          "command": "remoteExplorerPlus.disconnect",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected)$/",
+          "group": "3_disconnect"
+        },
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "inline@3"
+        },
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "navigation@3"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "inline@4"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "navigation@4"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "inline@5"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteTargets && viewItem == remote-explorer.sshRemoteTarget",
+          "group": "navigation@5"
+        },
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "inline@3"
+        },
+        {
+          "command": "remoteExplorerPlus.terminal",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "1_native@3"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "inline@4"
+        },
+        {
+          "command": "remoteExplorerPlus.sftp",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "1_native@4"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "inline@5"
+        },
+        {
+          "command": "remoteExplorerPlus.browse",
+          "when": "view == remoteTargets && viewItem == remote-explorer.remoteFolder",
+          "group": "1_native@5"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "remoteExplorerPlus.upload",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.download",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.disconnect",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.goTo",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.copyPath",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Remote Explorer Plus",
+      "properties": {
+        "remoteExplorerPlus.configFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Overrides remote.SSH.configFile. Use an absolute path or a path beginning with ~/. Leave both empty for OpenSSH defaults."
+        },
+        "remoteExplorerPlus.sshPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Overrides remote.SSH.path. Leave both empty to find ssh on PATH."
+        },
+        "remoteExplorerPlus.sftpPath": {
+          "type": "string",
+          "default": "sftp",
+          "scope": "machine",
+          "description": "Local SFTP executable name or absolute path."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.15.0",
+    "@types/vscode": "1.101.0",
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^4.0.0",
+    "ssh2": "^1.17.0",
+    "typescript": "~5.9.3"
+  },
+  "extensionPack": [
+    "ms-vscode.remote-explorer",
+    "ms-vscode-remote.remote-ssh",
+    "ms-vscode.remote-server"
+  ],
+  "icon": "media/icon.png"
+}
