@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { createHash } from 'node:crypto';
-import { Sftp, SftpError, type Transfer } from './sftp';
+import { Sftp, SftpError } from './sftp';
+import { uploadPaths, type Batch } from './transfers';
 import { connection, type Settings } from './ssh';
 
 export const scheme = 'rep-sftp';
@@ -72,6 +73,7 @@ export class RemoteFiles implements vscode.FileSystemProvider, vscode.Disposable
       if (error instanceof SftpError) {
         if (error.code === 2) throw vscode.FileSystemError.FileNotFound(uri);
         if (error.code === 3) throw vscode.FileSystemError.NoPermissions(uri);
+        if (error.code === 11) throw vscode.FileSystemError.FileExists(error.message);
       }
       throw error;
     }
@@ -95,23 +97,52 @@ export class RemoteFiles implements vscode.FileSystemProvider, vscode.Disposable
 
   readFile(uri: vscode.Uri) { return this.use(uri, client => client.read(uri.path)); }
 
-  async upload(uri: vscode.Uri, local: string, overwrite: boolean, progress: Transfer) {
-    await this.use(uri, client => client.upload(local, uri.path, overwrite, progress));
-    this.changes.fire([{ type: overwrite ? vscode.FileChangeType.Changed : vscode.FileChangeType.Created, uri }]);
-    this.refresh();
+  private changed(uri: vscode.Uri, replaced: boolean) {
+    this.changes.fire([{ type: replaced ? vscode.FileChangeType.Changed : vscode.FileChangeType.Created, uri }]);
+  }
+
+  async upload(session: Session, directory: string, sources: string[], batch: Batch) {
+    try {
+      await uploadPaths(session.client, sources, directory, batch,
+        (path, replaced) => this.changed(resource(session, path), replaced));
+    } finally { this.refresh(); }
   }
 
   async writeFile(uri: vscode.Uri, content: Uint8Array, options: { create: boolean; overwrite: boolean }) {
     await this.use(uri, client => client.write(uri.path, content, options.create, options.overwrite));
-    this.changes.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+    this.changed(uri, options.overwrite);
     this.refresh();
   }
 
   // Avoid background polling on small hosts. The view exposes manual refresh.
   watch() { return new vscode.Disposable(() => {}); }
-  createDirectory(): never { throw vscode.FileSystemError.NoPermissions('Use Connect with SFTP to create directories.'); }
-  delete(): never { throw vscode.FileSystemError.NoPermissions('Use Connect with SFTP to remove files.'); }
-  rename(): never { throw vscode.FileSystemError.NoPermissions('Use Connect with SFTP to rename files.'); }
+  async createDirectory(uri: vscode.Uri) {
+    await this.use(uri, async client => {
+      if (await client.lookup(uri.path)) throw vscode.FileSystemError.FileExists(uri);
+      await client.mkdir(uri.path);
+    });
+    this.changed(uri, false);
+    this.refresh();
+  }
+
+  async delete(uri: vscode.Uri, options: { recursive: boolean }, checkCancelled?: () => void) {
+    try {
+      await this.use(uri, client => client.remove(uri.path, options.recursive, checkCancelled));
+      this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
+    } finally { this.refresh(); }
+  }
+
+  async rename(from: vscode.Uri, to: vscode.Uri, options: { overwrite: boolean }) {
+    if (from.authority !== to.authority || to.scheme !== scheme) {
+      throw vscode.FileSystemError.NoPermissions('Move files within the same SFTP connection.');
+    }
+    await this.use(from, client => client.rename(from.path, to.path, options.overwrite));
+    this.changes.fire([
+      { type: vscode.FileChangeType.Deleted, uri: from },
+      { type: vscode.FileChangeType.Created, uri: to }
+    ]);
+    this.refresh();
+  }
 
   dispose() {
     this.disposed = true;

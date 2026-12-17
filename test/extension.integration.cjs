@@ -32,6 +32,7 @@ exports.run = async () => {
   assert.equal(file.label, 'sample.txt');
   const doc = await vscode.workspace.openTextDocument(file.resourceUri);
   assert.equal(doc.getText(), 'Remote Explorer Plus\n');
+  if (process.env.REP_TEST_BROWSER === '1') await require('./browser-ui.cjs').exercise(explorer, connected, run);
   await run('disconnect', connected);
   assert.equal(explorer.files.active.size, 0);
   assert.equal((await explorer.getChildren())[0]?.contextValue, official ? undefined : 'host');

@@ -18,6 +18,16 @@ export interface Transfer {
   checkCancelled: () => void;
 }
 
+export function validName(name: string) {
+  return !!name.trim() && name !== '.' && name !== '..' && !/[\\/\0\r\n]/.test(name);
+}
+
+function checkPath(path: string) {
+  if (!path.startsWith('/') || !path.slice(1).split('/').every(validName)) {
+    throw new Error('Invalid remote path: ' + path);
+  }
+}
+
 export function fileOffset(value: number) {
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64BE(BigInt(value));
@@ -176,6 +186,49 @@ export class Sftp {
     return (await this.request(Op.Lstat, Op.Attrs, field(path))).attrs();
   }
 
+  async lookup(path: string) {
+    try { return await this.stat(path); }
+    catch (error) {
+      if (!(error instanceof SftpError && error.code === 2)) throw error;
+    }
+  }
+
+  async mkdir(path: string) {
+    checkPath(path);
+    await this.request(Op.Mkdir, Op.Status, field(path), uint(4), uint(0o755));
+  }
+
+  async rename(from: string, to: string, overwrite = false) {
+    checkPath(from);
+    checkPath(to);
+    if (from === to) return;
+    if (to.startsWith(from + '/')) throw new Error('Cannot move a folder into itself.');
+    const existing = await this.lookup(to);
+    if (existing) {
+      if (!overwrite) throw new SftpError(11, 'Already exists: ' + to);
+      if (!existing.file || !this.atomicRename || !(await this.stat(from)).file) {
+        throw new Error('Cannot safely replace ' + to);
+      }
+      await this.request(Op.Extended, Op.Status, field('posix-rename@openssh.com'), field(from), field(to));
+    } else {
+      await this.request(Op.Rename, Op.Status, field(from), field(to));
+    }
+  }
+
+  async remove(path: string, recursive: boolean, checkCancelled = () => {}) {
+    checkPath(path);
+    checkCancelled();
+    // LSTAT each child before descending. REMOVE unlinks a symlink, never its target.
+    const { directory } = await this.stat(path);
+    if (directory && recursive) {
+      for (const { name } of await this.list(path)) {
+        await this.remove(path + '/' + name, true, checkCancelled);
+      }
+    }
+    checkCancelled();
+    await this.request(directory ? Op.Rmdir : Op.Remove, Op.Status, field(path));
+  }
+
   async directory(path: string) {
     const root = await this.realpath(path);
     if (!(await this.stat(root)).directory) throw new Error('Not a directory: ' + path);
@@ -205,7 +258,7 @@ export class Sftp {
 
   async read(path: string) {
     const info = await this.stat(path);
-    if (!info.file || info.size > editorReadLimit) throw new Error('Use Download File for files above 32 MiB. Only regular files can be opened.');
+    if (!info.file || info.size > editorReadLimit) throw new Error('Use Download for files above 32 MiB. Only regular files can be opened.');
     const data = Buffer.alloc(info.size);
     await this.readChunks(path, info, async (bytes, offset) => { bytes.copy(data, offset); });
     return data;
@@ -282,12 +335,10 @@ export class Sftp {
 
   private async writeChunks(path: string, size: number, create: boolean, overwrite: boolean,
     source: (offset: number, length: number) => Promise<Uint8Array>, progress?: Transfer, verify?: () => Promise<void>) {
-    const old = await this.stat(path).catch(error => {
-      if (!(error instanceof SftpError && error.code === 2)) throw error;
-      return undefined;
-    });
+    checkPath(path);
+    const old = await this.lookup(path);
     if (!old && !create) throw new SftpError(2, 'File not found.');
-    if (old && !overwrite) throw new Error('File already exists.');
+    if (old && !overwrite) throw new SftpError(11, 'File already exists: ' + path);
     if (old && (!old.file || !this.atomicRename)) throw new Error('Cannot safely replace this file. Use Connect with SFTP.');
     // Stage in the same directory. A failed transfer never truncates the destination.
     const temp = posix.join(posix.dirname(path), '.rep-' + randomUUID());

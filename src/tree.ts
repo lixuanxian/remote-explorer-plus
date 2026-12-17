@@ -29,7 +29,7 @@ export class Host extends vscode.TreeItem {
 }
 
 export class Entry extends vscode.TreeItem {
-  constructor(readonly session: Session, readonly path: string, directory: boolean, parent: Host | Entry) {
+  constructor(readonly session: Session, readonly path: string, readonly directory: boolean, parent: Host | Entry) {
     super(posix.basename(path), directory ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
     this.resourceUri = resource(session, path);
     this.id = parent.id + '/' + posix.basename(path);

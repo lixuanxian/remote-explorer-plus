@@ -21,8 +21,7 @@ function clickAction(title, folder) {
   return { clicked: !!action, titles };
 }
 
-exports.exercise = async waitFor => {
-  await vscode.commands.executeCommand('remoteTargets.focus');
+exports.workbench = async () => {
   const profile = path.join(path.dirname(process.env.REP_TEST_EVENTS), 'profile');
   const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim();
   const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
@@ -30,8 +29,8 @@ exports.exercise = async waitFor => {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await once(socket, 'open');
   let id = 0;
-  async function click(title) {
-    const expression = '(' + clickAction.toString() + ')(' + JSON.stringify(title) + ',' + JSON.stringify(process.env.REP_FOLDER || '') + ')';
+  async function evaluate(fn, ...args) {
+    const expression = '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')';
     const response = once(socket, 'message', { signal: AbortSignal.timeout(5000) });
     socket.send(JSON.stringify({ id: ++id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
     const [message] = await response;
@@ -39,6 +38,12 @@ exports.exercise = async waitFor => {
     if (result.subtype === 'error') throw new Error(result.description);
     return result.value;
   }
+  return { evaluate, close: () => socket.close() };
+};
+
+exports.exercise = async waitFor => {
+  await vscode.commands.executeCommand('remoteTargets.focus');
+  const { evaluate, close } = await exports.workbench();
   try {
     const folder = !!process.env.REP_FOLDER;
     for (const [title, event] of [
@@ -48,7 +53,7 @@ exports.exercise = async waitFor => {
     ]) {
       let result;
       for (let i = 0; i < 50; ++i) {
-        result = await click(title);
+        result = await evaluate(clickAction, title, process.env.REP_FOLDER || '');
         if (result.clicked) break;
         await delay(300);
       }
@@ -58,5 +63,5 @@ exports.exercise = async waitFor => {
       console.log(folder ? 'Verified SSH folder action:' : 'Verified SSH host action:', title);
     }
     await delay(600);
-  } finally { socket.close(); }
+  } finally { close(); }
 };

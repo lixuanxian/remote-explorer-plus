@@ -1,40 +1,11 @@
 import * as vscode from 'vscode';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, posix } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { configPath, connection, parseTarget, recentFolder } from './ssh';
-import { resource, scheme } from './files';
+import { scheme } from './files';
 import { Entry, Explorer, Host, type Item, settings } from './tree';
-import type { Transfer } from './sftp';
-
-function formatSize(bytes: number) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-  const index = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
-  return (bytes / 1024 ** index).toFixed(index ? 1 : 0) + ' ' + units[index];
-}
-
-function withTransfer(title: string, run: (transfer: Transfer) => Promise<void>) {
-  return vscode.window.withProgress({
-    location: vscode.ProgressLocation.Notification, title, cancellable: true
-  }, async (progress, token) => {
-    let last = 0;
-    let reported = 0;
-    await run({
-      checkCancelled() {
-        if (token.isCancellationRequested) throw new vscode.CancellationError();
-      },
-      progress(done, total) {
-        const now = Date.now();
-        if (done && done < total && now - last < 100) return;
-        last = now;
-        const percent = total ? Math.floor(100 * done / total) : 100;
-        progress.report({ increment: percent - reported,
-          message: percent + '% · ' + formatSize(done) + ' / ' + formatSize(total) });
-        reported = percent;
-      }
-    });
-  });
-}
+import { create, current, download, dragAndDrop, remove, rename, selectUpload, showError } from './actions';
 
 const prefix = 'remoteExplorerPlus.';
 const viewId = prefix + 'hosts';
@@ -81,11 +52,6 @@ async function editConfig(add: boolean) {
   }
 }
 
-function current(item?: Item) {
-  if (!item?.session) throw new Error('Select a connected SFTP host.');
-  return { session: item.session, path: item instanceof Entry ? item.path : item.session.root };
-}
-
 // Remote Explorer currently supplies the SSH alias as hostName. Only accept
 // configured targets here. Unknown item shapes fall back to the host picker.
 async function resolveItem(explorer: Explorer, value: unknown): Promise<Item | undefined> {
@@ -104,7 +70,9 @@ async function resolveItem(explorer: Explorer, value: unknown): Promise<Item | u
 
 export async function activate(context: vscode.ExtensionContext) {
   const explorer = new Explorer();
-  const view = vscode.window.createTreeView(viewId, { treeDataProvider: explorer, showCollapseAll: true });
+  const view = vscode.window.createTreeView(viewId, {
+    treeDataProvider: explorer, showCollapseAll: true, canSelectMany: true, dragAndDropController: dragAndDrop(explorer)
+  });
   context.subscriptions.push(explorer, view,
     vscode.workspace.registerFileSystemProvider(scheme, explorer.files, { isCaseSensitive: true }),
     vscode.workspace.onDidSaveTextDocument(doc => {
@@ -117,12 +85,13 @@ export async function activate(context: vscode.ExtensionContext) {
     view.onDidChangeVisibility(e => { if (e.visible) explorer.refresh(); })
   );
 
-  function register(name: string, run: (item?: Item) => unknown) {
-    context.subscriptions.push(vscode.commands.registerCommand(prefix + name, async (value: unknown) => {
-      try { await run(await resolveItem(explorer, value)); }
-      catch (error) {
-        if (!(error instanceof vscode.CancellationError)) void vscode.window.showErrorMessage('Remote Explorer Plus — ' + message(error));
-      }
+  function register(name: string, run: (item: Item | undefined, selected: readonly Item[]) => unknown) {
+    context.subscriptions.push(vscode.commands.registerCommand(prefix + name, async (value: unknown, selection?: Item[]) => {
+      try {
+        const item = await resolveItem(explorer, value);
+        const items = item && Array.isArray(selection) && selection.includes(item) ? selection : item ? [item] : [];
+        await run(item, items);
+      } catch (error) { showError(error); }
     }));
   }
 
@@ -173,35 +142,13 @@ export async function activate(context: vscode.ExtensionContext) {
     session.root = await session.client.directory(posix.resolve(session.root, input));
     explorer.refresh();
   });
-  register('download', async item => {
-    const { session, path } = current(item);
-    const name = posix.basename(path);
-    const safe = basename(name) === name && !/[\\:\x00-\x1f]/.test(name) ? name : 'download';
-    const destination = await vscode.window.showSaveDialog({
-      title: 'Download File', defaultUri: vscode.Uri.file(join(homedir(), safe))
-    });
-    if (!destination) return;
-    if (destination.scheme !== 'file') throw new Error('Choose a local destination.');
-    await withTransfer('Downloading ' + name, progress => session.client.download(path, destination.fsPath, progress));
-  });
-  register('upload', async item => {
-    const { session, path } = current(item);
-    const selected = await vscode.window.showOpenDialog({
-      title: 'Upload File', canSelectMany: false, canSelectFiles: true, defaultUri: vscode.Uri.file(homedir())
-    });
-    if (!selected?.length) return;
-    const source = selected[0];
-    if (source.scheme !== 'file') throw new Error('Choose a local source file.');
-    const target = posix.join(path, posix.basename(source.path));
-    const uri = resource(session, target);
-    const exists = await explorer.files.stat(uri).catch(error => {
-      if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) throw error;
-    });
-    if (exists && await vscode.window.showWarningMessage(
-      'Replace ' + target + ' on ' + session.label + '?', { modal: true }, 'Replace') !== 'Replace') return;
-    await withTransfer('Uploading ' + posix.basename(target), progress =>
-      explorer.files.upload(uri, source.fsPath, !!exists, progress));
-  });
+  register('newFile', item => create(explorer, item, false));
+  register('newFolder', item => create(explorer, item, true));
+  register('rename', item => rename(item ?? view.selection[0]));
+  register('delete', (_, items) => remove(explorer, items.length ? items : view.selection));
+  register('download', (_, items) => download(items));
+  register('upload', item => selectUpload(explorer, item, false));
+  register('uploadFolder', item => selectUpload(explorer, item, true));
   await explorer.syncVisibility();
   return { explorer };
 }

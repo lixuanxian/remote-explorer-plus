@@ -5,7 +5,8 @@ const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
 const { connection, discoverHosts, parseTarget, recentFolder } = require('../dist/ssh');
-const { Sftp, fileOffset } = require('../dist/sftp');
+const { Sftp, fileOffset, validName } = require('../dist/sftp');
+const { uploadPaths, downloadPaths, localName } = require('../dist/transfers');
 
 test('ships the official providers and augments host and recent folder actions', () => {
   const manifest = require('../package.json');
@@ -91,7 +92,7 @@ const server = [process.env.SFTP_SERVER, 'D:/msys2/usr/lib/ssh/sftp-server.exe',
   '/usr/lib/openssh/sftp-server', '/usr/libexec/openssh/sftp-server', '/usr/libexec/sftp-server']
   .find(p => p && existsSync(p));
 
-test('OpenSSH SFTP v3 file operations and safe replacement', { skip: !server }, async t => {
+async function openServer(t) {
   const dir = await fixture(t);
   if (process.platform === 'win32') {
     const previous = process.env.PATH;
@@ -101,6 +102,101 @@ test('OpenSSH SFTP v3 file operations and safe replacement', { skip: !server }, 
   const client = await Sftp.connect(server, [], () => {}, dir);
   t.after(() => client.dispose());
   const root = await client.realpath('.');
+  return { client, dir, root };
+}
+
+test('file actions accept single names and reject traversal and unsafe local paths', () => {
+  for (const name of ['', '.', '..', ' ', 'a/b', 'a\\b', '../foo', 'a\0b', 'a\nb']) {
+    assert.equal(validName(name), false);
+    assert.equal(localName(name), false);
+  }
+  if (process.platform === 'win32') {
+    for (const name of ['C:escape', 'nul.txt', 'COM1', 'tail.', 'tail ', 'file:stream']) assert.equal(localName(name), false);
+  }
+  assert.equal(validName('notes # 你好.txt'), true);
+  const { commands, menus } = require('../package.json').contributes;
+  for (const id of ['newFile', 'newFolder', 'upload', 'uploadFolder', 'download', 'rename', 'delete']) {
+    const command = 'remoteExplorerPlus.' + id;
+    assert.ok(commands.some(c => c.command === command));
+    assert.ok(menus['view/item/context'].some(c => c.command === command && c.when.includes('directory')));
+  }
+});
+
+test('OpenSSH creates, renames, moves and removes nonempty trees without replacing conflicts', { skip: !server }, async t => {
+  const { client, root } = await openServer(t);
+  const parent = root + '/work';
+  const file = parent + '/新文件.txt';
+  const target = root + '/archive';
+  await client.mkdir(parent);
+  await client.mkdir(target);
+  await client.write(file, Buffer.alloc(0), true, false);
+  await client.rename(file, parent + '/renamed');
+  await client.write(file, Buffer.from('keep'), true, false);
+  await assert.rejects(client.rename(parent + '/renamed', file), /exists/);
+  assert.equal(String(await client.read(file)), 'keep');
+  await assert.rejects(client.rename(parent, parent + '/child'), /itself/);
+  await assert.rejects(client.remove('/', true), /Invalid/);
+  await assert.rejects(client.remove(parent + '/..', true), /Invalid/);
+  await assert.rejects(client.remove(parent, false));
+  await assert.rejects(client.remove(parent, true, () => { throw new Error('Cancelled'); }), /Cancelled/);
+  await client.rename(parent, target + '/moved');
+  assert.equal((await client.stat(target + '/moved/renamed')).size, 0);
+  await client.remove(target, true);
+  assert.deepEqual(await client.list(root), []);
+});
+
+test('batch transfer preserves trees, empty folders, binary files and skip decisions', { skip: !server }, async t => {
+  const { client, root, dir } = await openServer(t);
+  const src = path.join(dir, 'a b');
+  const dest = path.join(dir, 'out');
+  const input = path.join(dir, 'first.txt');
+  const bytes = randomBytes(90000);
+  await fs.mkdir(path.join(src, 'sub', 'empty'), { recursive: true });
+  await fs.mkdir(dest);
+  await fs.writeFile(path.join(src, 'sub', 'file.bin'), bytes);
+  await fs.writeFile(input, 'hello');
+  const remote = root + '/incoming';
+  await client.mkdir(remote);
+  const skipped = [], events = [];
+  const batch = { progress() {}, startFile() {}, checkCancelled() {}, replace: async () => false, skipped: p => skipped.push(p) };
+  const upload = paths => uploadPaths(client, paths, remote, batch, (...args) => events.push(args));
+  await upload([input, src]);
+  assert.equal(events.length, 5);
+  await fs.writeFile(input, 'changed');
+  await upload([input]);
+  assert.deepEqual(skipped, [remote + '/first.txt']);
+  await downloadPaths(client, [remote + '/first.txt', remote + '/a b'], dest, batch);
+  assert.equal(await fs.readFile(path.join(dest, 'first.txt'), 'utf8'), 'hello');
+  assert.deepEqual(await fs.readFile(path.join(dest, 'a b/sub/file.bin')), bytes);
+  assert.deepEqual(await fs.readdir(path.join(dest, 'a b/sub/empty')), []);
+  await downloadPaths(client, [remote + '/first.txt'], dest, batch);
+  assert.equal(skipped.at(-1), path.join(dest, 'first.txt'));
+  batch.replace = async () => true;
+  await upload([input]);
+  assert.deepEqual(events.at(-1), [remote + '/first.txt', true]);
+  assert.equal(String(await client.read(remote + '/first.txt')), 'changed');
+  batch.checkCancelled = () => { throw new Error('Cancelled'); };
+  await assert.rejects(upload([input]), /Cancelled/);
+  await assert.rejects(downloadPaths(client, [remote], dest, batch), /Cancelled/);
+});
+
+test('folder transfers skip local links and refuse to write through them', async t => {
+  const dir = await fixture(t);
+  const target = path.join(dir, 'target');
+  const link = path.join(dir, 'link');
+  await fs.mkdir(target);
+  await fs.symlink(target, link, 'junction');
+  const skipped = [];
+  const batch = { checkCancelled() {}, skipped: path => skipped.push(path) };
+  await uploadPaths({}, [link], '/home', batch, () => {});
+  assert.deepEqual(skipped, [link]);
+  const client = { stat: async () => ({ directory: true }) };
+  await assert.rejects(downloadPaths(client, ['/home/link'], dir, batch), /Not a local folder/);
+  assert.deepEqual(await fs.readdir(target), []);
+});
+
+test('OpenSSH SFTP v3 file operations and safe replacement', { skip: !server }, async t => {
+  const { client, dir, root } = await openServer(t);
   const name = 'notes # 你好.txt';
   const file = path.posix.join(root, name);
   const bytes = randomBytes(577123);

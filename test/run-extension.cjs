@@ -1,4 +1,5 @@
-const { runTests } = require('@vscode/test-electron');
+const { runTests, downloadAndUnzipVSCode } = require('@vscode/test-electron');
+const { spawn } = require('node:child_process');
 const { Server, utils } = require('ssh2');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -6,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { homedir } = require('node:os');
 const folders = process.argv.includes('--folders');
+const browser = process.argv.includes('--browser');
 const official = folders || process.argv.includes('--official');
 const directory = '/home/fixture/graph xr';
 
@@ -123,16 +125,51 @@ async function main() {
       [official && !folders ? 'remote.SSH.configFile' : 'remoteExplorerPlus.configFile']: configFile,
       'telemetry.telemetryLevel': 'off', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false,
       'workbench.startupEditor': 'none', 'update.mode': 'none', 'chat.disableAIFeatures': true,
+      'window.dialogStyle': 'custom',
       'terminal.integrated.enablePersistentSessions': false
     }));
     const executable = [process.env.VSCODE_EXECUTABLE_PATH, 'D:/Microsoft VS Code/Code.exe',
       'C:/Program Files/Microsoft VS Code/Code.exe'].find(p => p && fs.existsSync(p));
     delete process.env.ELECTRON_RUN_AS_NODE;
+    if (browser) {
+      // VS Code refuses all modal dialogs in extension test mode. Run the same
+      // suite from a disposable helper extension in an isolated normal window.
+      const helper = path.join(extensions, 'browser-test');
+      fs.mkdirSync(helper, { recursive: true });
+      fs.writeFileSync(path.join(helper, 'package.json'), JSON.stringify({
+        publisher: 'fixture', name: 'browser-test', version: '0.0.1', main: './test.cjs',
+        engines: { vscode: '^1.101.0' }, activationEvents: ['onStartupFinished']
+      }));
+      fs.writeFileSync(path.join(helper, 'test.cjs'), [
+        'exports.activate = async () => {',
+        '  try { await require(' + JSON.stringify(path.join(__dirname, 'extension.integration.cjs')) + ').run();',
+        '    require("fs").appendFileSync(process.env.REP_TEST_EVENTS, "passed\\n");',
+        '  } catch (error) { console.error(error); require("fs").appendFileSync(process.env.REP_TEST_EVENTS, error.stack); }',
+        '  finally { await require("vscode").commands.executeCommand("workbench.action.quit"); }',
+        '};'
+      ].join('\n'));
+      const code = executable || await downloadAndUnzipVSCode({ cachePath: path.join(project, '.local/vscode-test') });
+      if (process.env.REP_EXTENSION_PATH) {
+        fs.symlinkSync(path.resolve(process.env.REP_EXTENSION_PATH), path.join(extensions, 'remote-explorer-plus'), 'junction');
+      }
+      const app = spawn(code, [
+        '--new-window', '--hidden-window', '--disable-workspace-trust', '--remote-debugging-port=0',
+        '--user-data-dir', profile, '--shared-data-dir', path.join(run, 'shared'), '--extensions-dir', extensions,
+        '--skip-welcome', '--skip-release-notes', ...(process.env.REP_EXTENSION_PATH ? [] : ['--extensionDevelopmentPath=' + project])
+      ], { windowsHide: true, stdio: 'inherit', timeout: 90000, env: { ...process.env,
+        REP_TEST_EVENTS: events, REP_TEST_OFFICIAL: '0', REP_TEST_BROWSER: '1', REP_FOLDER: '' } });
+      await once(app, 'exit');
+      const result = fs.readFileSync(events, 'utf8');
+      if (!result.endsWith('passed\n')) throw new Error('Browser tests failed: ' + result);
+      console.log('Verified file operations and drag and drop in VS Code.');
+      return;
+    }
     await runTests({
       ...(executable ? { vscodeExecutablePath: executable } : { cachePath: path.join(project, '.local/vscode-test') }),
       extensionDevelopmentPath: process.env.REP_EXTENSION_PATH || project,
       extensionTestsPath: path.join(__dirname, 'extension.integration.cjs'),
-      extensionTestsEnv: { REP_TEST_EVENTS: events, REP_TEST_OFFICIAL: official ? '1' : '0', REP_FOLDER: folders ? directory : '' },
+      extensionTestsEnv: { REP_TEST_EVENTS: events, REP_TEST_OFFICIAL: official ? '1' : '0',
+        REP_TEST_BROWSER: '0', REP_FOLDER: folders ? directory : '' },
       launchArgs: ['--new-window', '--hidden-window', '--disable-workspace-trust',
         ...(official ? ['--remote-debugging-port=0'] : ['--disable-extensions']),
         '--skip-welcome', '--skip-release-notes', '--user-data-dir', profile,

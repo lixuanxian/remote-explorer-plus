@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Create, rename and delete files and folders in SSH & SFTP.
+- Drag local files and folders to upload them, or drag remote entries to move them within a connection.
+- Transfer whole folders and multiple files with per-file progress, cancellation and overwrite prompts.
+
 ## 0.3.0
 
 - Open native SSH and SFTP terminals from Remote Explorer host and recent folder actions.

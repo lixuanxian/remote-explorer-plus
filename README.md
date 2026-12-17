@@ -52,9 +52,22 @@ Use a trusted local VS Code window with OpenSSH on PATH. These settings are mach
 
 **Browse Files with SFTP** requests the SFTP v3 subsystem through a single local `ssh -s` process per connected host. It needs non-interactive authentication, such as a key loaded into an SSH agent, and an already verified host. For password login or a first connection, use **Connect with SFTP**.
 
-- Right-click a connected host to change directories or disconnect. Right-click directories to upload and files to download. Disconnecting the browser leaves interactive terminals alone.
-- **Upload File** and **Download File** stream regular files in chunks without a configured size limit. A cancellable notification shows percentage and bytes transferred. Transfers use temporary files and replace the destination after completion. Keep enough free space for the incoming file.
-- The 32 MiB limit applies only when opening a file in the editor. Use **Download File** for larger files. The browser shows regular files and directories with UTF-8 names. Use the interactive client for symlinks, special files and operations such as removing or renaming files.
+Right-click a connected host to change directories or disconnect. Disconnecting the browser leaves interactive terminals alone. The host row represents the current remote directory.
+
+| Task | In SSH & SFTP |
+| --- | --- |
+| Create | Right-click a host or folder and choose **New File** or **New Folder**. A new file opens in the editor. |
+| Rename | Choose **Rename** or press F2 (Enter on macOS). Enter a single name. |
+| Move | Drag files or folders to a folder or the host row on the same connection. Dropping on a file targets its parent. Confirm the destination. Moves and renames refuse name conflicts. |
+| Upload | Drag local files and folders into the tree, or choose **Upload Files** or **Upload Folders** on a host or folder. |
+| Download | Choose **Download** on a file to pick its local name. For a folder or multiple items, choose the local parent folder. |
+| Delete | Choose **Delete** or press Delete (Cmd+Backspace on macOS). Confirm permanent removal of the selection, including hidden folder contents. |
+
+Select multiple entries on one host with Ctrl (Cmd on macOS) or Shift for moves, downloads and deletion. A selected folder includes its descendants.
+
+- Folder transfers merge directories and preserve empty folders. Choose **Replace**, **Replace All** or **Skip** for existing files. Transfers skip symbolic links and special files. Deleting a folder removes the links inside it without following them.
+- Transfers stream regular files in chunks without a configured size limit. A cancellable notification shows progress for the current file. Transfers use temporary files and replace the destination after completion. Keep enough free space for the incoming file. Cancelling a batch leaves completed changes in place.
+- The 32 MiB limit applies only when opening a file in the editor. Use **Download** for larger files. The browser shows regular files and directories with UTF-8 names. Use the interactive client for symlinks and special files.
 - Saves use a temporary sibling file and the OpenSSH POSIX rename extension for replacement. The directory must be writable. Existing basic permission bits are copied. Replacing a file can change ownership, ACLs, hard links and other metadata. New uploads start with mode `0600`.
 - Refresh the tree for external changes. The extension does not poll the host or synchronize edits by other users. Reconnect explicitly after closing the browser or reloading the window.
 
@@ -66,6 +79,7 @@ Use Node.js 24, run `npm ci` and press F5. The packaged extension has no runtime
 | --- | --- |
 | `npm test` | Compile and run configuration, argument and file-transfer tests. Set `SFTP_SERVER` to an OpenSSH sftp-server executable if it is not auto-detected. |
 | `npm run test:extension` | Run VS Code with an isolated profile and a loopback SSH fixture. Set `VSCODE_EXECUTABLE_PATH` to use your local VS Code executable. |
+| `npm run test:browser` | Exercise file commands, editor saves and drag and drop in an isolated VS Code window using a local OpenSSH sftp-server. |
 | `npm run test:official` | Click the three SSH host actions in an isolated VS Code window using the official extensions from `~/.vscode/extensions` or `REP_OFFICIAL_EXTENSIONS`. |
 | `npm run test:folders` | Check all three folder actions in the official Remote Explorer view with test SSH history and a loopback server. |
 | `npm run build:icons` | Render the extension logo and generate light and dark action icons. |

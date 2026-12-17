@@ -2,7 +2,7 @@
   "name": "remote-explorer-plus",
   "displayName": "Remote Explorer Plus",
   "description": "Adds native SSH and SFTP actions to Remote Explorer, with an on-demand file browser and no VS Code Server requirement for these actions.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "kgraph-ai",
   "repository": {
     "type": "git",
@@ -47,6 +47,7 @@
     "watch": "tsc -p . --watch",
     "test": "npm run build && node --test test/*.test.cjs",
     "test:extension": "npm run build && node test/run-extension.cjs",
+    "test:browser": "npm run build && node test/run-extension.cjs --browser",
     "test:official": "npm run build && node test/run-extension.cjs --official",
     "test:folders": "npm run build && node test/run-extension.cjs --folders",
     "vscode:prepublish": "npm run build:icons && npm run build",
@@ -124,13 +125,13 @@
       },
       {
         "command": "remoteExplorerPlus.upload",
-        "title": "Upload File…",
+        "title": "Upload Files…",
         "category": "Remote Explorer Plus",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "remoteExplorerPlus.download",
-        "title": "Download File…",
+        "title": "Download…",
         "category": "Remote Explorer Plus",
         "icon": "$(cloud-download)"
       },
@@ -145,6 +146,36 @@
         "title": "Copy Remote Path",
         "category": "Remote Explorer Plus",
         "icon": "$(copy)"
+      },
+      {
+        "command": "remoteExplorerPlus.newFile",
+        "title": "New File…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "remoteExplorerPlus.newFolder",
+        "title": "New Folder…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "remoteExplorerPlus.uploadFolder",
+        "title": "Upload Folders…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "remoteExplorerPlus.rename",
+        "title": "Rename…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "remoteExplorerPlus.delete",
+        "title": "Delete…",
+        "category": "Remote Explorer Plus",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -207,29 +238,64 @@
           "group": "2_files@0"
         },
         {
-          "command": "remoteExplorerPlus.upload",
+          "command": "remoteExplorerPlus.newFile",
           "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected|directory)$/",
           "group": "2_files@1"
         },
         {
-          "command": "remoteExplorerPlus.download",
-          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file)$/",
+          "command": "remoteExplorerPlus.newFolder",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected|directory)$/",
+          "group": "2_files@2"
+        },
+        {
+          "command": "remoteExplorerPlus.newFile",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(directory)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "remoteExplorerPlus.upload",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(directory)$/",
           "group": "inline@1"
         },
         {
           "command": "remoteExplorerPlus.download",
-          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file)$/",
-          "group": "2_files@1"
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "remoteExplorerPlus.upload",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected|directory)$/",
+          "group": "3_transfer@0"
+        },
+        {
+          "command": "remoteExplorerPlus.uploadFolder",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected|directory)$/",
+          "group": "3_transfer@1"
+        },
+        {
+          "command": "remoteExplorerPlus.download",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory)$/",
+          "group": "3_transfer@2"
         },
         {
           "command": "remoteExplorerPlus.copyPath",
           "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory|connected)$/",
-          "group": "2_files@2"
+          "group": "4_edit@0"
+        },
+        {
+          "command": "remoteExplorerPlus.rename",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory)$/",
+          "group": "4_edit@1"
+        },
+        {
+          "command": "remoteExplorerPlus.delete",
+          "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(file|directory)$/",
+          "group": "4_edit@2"
         },
         {
           "command": "remoteExplorerPlus.disconnect",
           "when": "view == remoteExplorerPlus.hosts && viewItem =~ /^(connected)$/",
-          "group": "3_disconnect"
+          "group": "5_disconnect"
         },
         {
           "command": "remoteExplorerPlus.terminal",
@@ -312,6 +378,26 @@
         {
           "command": "remoteExplorerPlus.copyPath",
           "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.newFile",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.newFolder",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.uploadFolder",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.rename",
+          "when": "false"
+        },
+        {
+          "command": "remoteExplorerPlus.delete",
+          "when": "false"
         }
       ]
     },
@@ -337,7 +423,21 @@
           "description": "Local SFTP executable name or absolute path."
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "remoteExplorerPlus.rename",
+        "key": "f2",
+        "mac": "enter",
+        "when": "focusedView == remoteExplorerPlus.hosts && listFocus && !inputFocus && !listMultiSelection"
+      },
+      {
+        "command": "remoteExplorerPlus.delete",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == remoteExplorerPlus.hosts && listFocus && !inputFocus"
+      }
+    ]
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
